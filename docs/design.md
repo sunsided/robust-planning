@@ -456,12 +456,16 @@ products of every `n - 1` generators (entry `i` is `(-1)^i` times the minor with
   polyzonotope, which is rigorous with `sound`.
 - **Inflation.** With a tolerance `δ > 0`, the `n` generators `δ eᵢ` are appended to `B`,
   which proves `A ⊆ B ⊕ [-δ, δ]ⁿ` exactly as above.
-- **Beyond the facets.** Above four dimensions or twelve generators, or where rank `n`
-  cannot be proven, polyzonotope's `zonotope_containment` decides instead: a
-  Sadraddini–Tedrake certificate proves `Inside` and a separating direction proves
-  `NotInside` (`Some(false)`, here a proof), both checked with outward rounding. It answers
-  `Unknown` for sets that nearly touch, and `decide_within` then claims nothing, which
-  keeps `Dedup::Proven`'s hull fallback.
+- **Beyond the facets.** In one dimension and above four, polyzonotope's
+  `zonotope_containment` decides instead: a Sadraddini–Tedrake certificate proves
+  `Inside` and a separating direction proves `NotInside` (`Some(false)`, here a proof),
+  both checked with outward rounding. It answers `Unknown` for sets that nearly touch, and
+  `decide_within` then claims nothing, which keeps `Dedup::Proven`'s hull fallback.
+- **Cost.** The certificate takes 50 to 90 ms per check in two or three dimensions with
+  many generators, and about a second in six dimensions with 24. In 2 to 4 dimensions,
+  where the facet test runs, more than twelve generators or a rank that cannot be proven
+  therefore answer `None`, as before: the hull fallback is far cheaper, and dedup runs
+  once per node.
 
 `decide_within(inner, outer, tolerance, max_splits)` answers `None` when the shape is not
 handled, and then claims nothing:

@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Breaking: `Reach::certify_collision` receives the root set, the controls of the path, the edge's control, its cover sets and all obstacles, and returns a `Witness`; `Witness` now holds the step, the obstacle, the time and a box around the colliding states instead of a single point
 - Breaking: `check_edge` no longer asks for collision proofs, since planners accept only safe edges; use `check_edge_certified` for `Unsafe` verdicts
-- `decide_within` decides zonotopes in any dimension and with any number of generators through polyzonotope's `zonotope_containment` where the facet test does not apply, so `Dedup::Proven` falls back to the hull test far less often
+- `decide_within` decides zonotopes in one dimension and above four, with any number of generators, through polyzonotope's `zonotope_containment`, so `Dedup::Proven` proves dominance there instead of falling back to the hull test
 - `sound` no longer needs x86-64 Haswell or AArch64, and works without `std`
 
 ## [0.2.1](https://github.com/sunsided/robust-planning/compare/v0.2.0...v0.2.1) - 2026-11-22

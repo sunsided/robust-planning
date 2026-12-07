@@ -10,20 +10,23 @@
 //! that the inner set satisfying the computed facets implies it satisfies the exact ones.
 //!
 //!
-//! Everywhere else, or where the facets cannot be built, it asks polyzonotope's
-//! zonotope-in-zonotope test, which proves containment with a Sadraddini–Tedrake
-//! certificate and non-containment with a separating direction, in any dimension.
+//! In one dimension and above [`MAX_DIMENSION`], it asks polyzonotope's zonotope-in-zonotope
+//! test, which proves containment with a Sadraddini–Tedrake certificate and non-containment
+//! with a separating direction. That test takes tens of milliseconds to seconds, so where
+//! the facets cannot be built in 2 to [`MAX_DIMENSION`] dimensions, nothing is claimed and
+//! callers keep their cheap fallback.
 //!
 //! ```mermaid
 //! graph LR
 //!     Zono{"outer a zonotope?"} -->|no| Undecided["None"]
-//!     Zono -->|yes| Shape{"2 to 4 dims, at most 12 generators?"}
+//!     Zono -->|yes| Dims{"2 to 4 dims?"}
+//!     Dims -->|yes| Shape{"at most 12 generators, rank proven?"}
 //!     Shape -->|yes| Facets["facets with error bounds"]
+//!     Shape -->|no| Undecided
 //!     Facets --> Box{"inner hull inside?"}
 //!     Box -->|yes| Inside["Some(true)"]
 //!     Box -->|no| Split["polyzonotope containment"]
-//!     Shape -->|no| Certificate["polyzonotope zonotope_containment"]
-//!     Facets -->|rank not proven| Certificate
+//!     Dims -->|no| Certificate["polyzonotope zonotope_containment"]
 //!     Certificate -->|Unknown| Undecided
 //! ```
 
@@ -42,8 +45,7 @@ use facets::{Normal, count_to_f64, gamma};
 pub const MAX_DIMENSION: usize = 4;
 
 /// The most generators (including the inflation) [`decide_within`] builds facets for. The
-/// facet count grows like `generators^(dimension - 1)`; above it, the certificate test
-/// decides.
+/// facet count grows like `generators^(dimension - 1)`; above it, nothing is claimed.
 pub const MAX_GENERATORS: usize = 12;
 
 /// Whether `inner` is proven to lie inside `outer`: [`decide_within`] without inflation,
@@ -69,10 +71,14 @@ pub fn proven_within(
 /// - `Some(false)`: from the facet test, not proven, which need not mean it sticks out;
 ///   from the certificate test, proven to stick out.
 ///
-/// In 2 to [`MAX_DIMENSION`] dimensions, with at most [`MAX_GENERATORS`] non-zero
-/// generators counting the `n` inflation generators, finite entries, and in 3 or more
-/// dimensions a rank proven full, the facet test decides. Otherwise polyzonotope's
-/// `SparsePolyZonotope::zonotope_containment` does, with `max_splits` splits.
+/// In 2 to [`MAX_DIMENSION`] dimensions, the facet test decides; it needs at most
+/// [`MAX_GENERATORS`] non-zero generators counting the `n` inflation generators, finite
+/// entries, and in 3 or more dimensions a rank proven full, and answers `None` otherwise.
+/// In one dimension and above [`MAX_DIMENSION`], polyzonotope's
+/// `SparsePolyZonotope::zonotope_containment` decides, with `max_splits` splits. It takes
+/// tens of milliseconds to seconds per call, so it is kept out of the facet test's
+/// dimensions, where a `None` lets callers such as `Dedup::Proven` fall back to a cheap
+/// test.
 ///
 /// Equal representations (ids aside) are proven inside each other directly: rounding the
 /// offsets down makes the boundary strict, so touching sets are otherwise not proven.
@@ -101,13 +107,13 @@ pub fn decide_within(
         return None;
     }
 
-    if (2..=MAX_DIMENSION).contains(&n)
-        && let Some(answer) = within_facets(inner, outer, tolerance, max_splits)
-    {
-        return Some(answer);
+    // The certificate costs tens of milliseconds to seconds, so it only decides where the
+    // facet test cannot run at all; in its dimensions a `None` keeps the cheap fallback.
+    if (2..=MAX_DIMENSION).contains(&n) {
+        within_facets(inner, outer, tolerance, max_splits)
+    } else {
+        within_certificate(inner, outer, tolerance, max_splits)
     }
-
-    within_certificate(inner, outer, tolerance, max_splits)
 }
 
 /// polyzonotope's certificate test against `outer` as a [`Zonotope`], for any dimension
