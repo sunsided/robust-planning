@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0](https://github.com/sunsided/robust-planning/compare/v0.2.1...v0.3.0) - 2026-12-07
+
+### Changed
+
+- Tie collision witnesses to the edge, and test the colliding start
+- Keep the containment certificate out of the facet test's dimensions
+- Build on polyzonotope 0.5 and polyzonotope-reach 0.2
+- Prove collisions by replaying the path from the root
+- Prove set-in-set containment in any dimension
+
 ### Added
 
 - `check_edge_certified`, an edge check that asks the model for a collision proof when the edge is not proven safe; `ReachChecker` uses it
