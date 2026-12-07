@@ -9,14 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.3.0](https://github.com/sunsided/robust-planning/compare/v0.2.1...v0.3.0) - 2026-12-07
 
-### Changed
-
-- Tie collision witnesses to the edge, and test the colliding start
-- Keep the containment certificate out of the facet test's dimensions
-- Build on polyzonotope 0.5 and polyzonotope-reach 0.2
-- Prove collisions by replaying the path from the root
-- Prove set-in-set containment in any dimension
-
 ### Added
 
 - `check_edge_certified`, an edge check that asks the model for a collision proof when the edge is not proven safe; `ReachChecker` uses it
@@ -26,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Breaking: `Reach::certify_collision` receives the root set, the controls of the path, the edge's control, its cover sets and all obstacles, and returns a `Witness`; `Witness` now holds the step, the obstacle, the time and a box around the colliding states instead of a single point
+- Breaking: builds on polyzonotope 0.5 and polyzonotope-reach 0.2, whose set types appear in the public API
 - Breaking: `check_edge` no longer asks for collision proofs, since planners accept only safe edges; use `check_edge_certified` for `Unsafe` verdicts
 - `decide_within` decides zonotopes in one dimension and above four, with any number of generators, through polyzonotope's `zonotope_containment`, so `Dedup::Proven` proves dominance there instead of falling back to the hull test
 - `sound` no longer needs x86-64 Haswell or AArch64, and works without `std`
