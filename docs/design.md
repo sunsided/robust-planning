@@ -108,29 +108,47 @@ along a straight nominal path.
 | `Containment::Inside` (goal) | goal reached | Sound bounds put every point inside |
 | `Containment::NotInside` / `Unknown` (goal) | not reached | |
 
-`Intersects` would map to `Unsafe` only if it were proven. That needs two things: a
-certified witness, and a set that is exact or under-approximated, so that the witness is a
-real reachable state. polyzonotope provides neither, so `from_intersection` never
-produces `Unsafe`.
+`Intersects` would map to `Unsafe` only if it were proven, which a point of an
+over-approximation never is, so `from_intersection` never produces `Unsafe`. A collision is
+proven the other way round: by an outer bound that fits *inside* the obstacle (below).
 
 ### Certified collisions: `Unsafe(Witness)`
 
-`SafetyVerdict::Unsafe` carries a `Witness { point, set, obstacle }`: the colliding state,
-the index of the cover set it lies in and the index of the obstacle. Without a witness
-there is no `Unsafe`, only `Indeterminate`. The verdict is therefore `Clone` and
-`PartialEq`, no longer `Copy`, `Eq` or `Hash`.
+`SafetyVerdict::Unsafe` carries a `Witness { step, obstacle, time, enclosure }`: the model's
+time step (counted from the root) and the obstacle, the time since the root, and a box
+around every state then, which lies inside the obstacle. Without a witness there is no
+`Unsafe`, only `Indeterminate`. The verdict is therefore `Clone` and `PartialEq`, no
+longer `Copy`, `Eq` or `Hash`.
 
 The witness comes from a trait hook,
-`Reach::certify_collision(initial, control, set, obstacle)`, which
-defaults to `None`. Only the model knows whether its cover sets are exact or
-under-approximated, so the hook lives with the model. `check_edge` calls it only for edges
-that are not proven safe, in time order, and keeps the first point that passes a plain-`f64`
-sanity check (inside the obstacle and inside the set's interval hull). That check guards
-against hook bugs; it is not a proof. `WithSteering` forwards the hook.
+`Reach::certify_collision(root, path, control, cover, obstacles)`, which defaults to
+`None`. A point of a cover set inside an obstacle proves nothing, since the cover sets are
+over-approximations. What does prove a collision is an outer bound inside the obstacle:
+start from a small box around one state of the root set, replay the path to the edge and
+the edge itself, and stop at the first step whose sets provably fit inside an obstacle.
+Every trajectory from that box then collides, so the state does. polyzonotope-reach does
+this with `first_inside`; for nonlinear dynamics, each step's error check also shows that
+the solutions exist over the step. The hook therefore gets the root and the controls of
+the path, not only the edge.
+
+A replay costs a reachability run over the whole path, and planners accept only `Safe`
+edges, so the proof is opt-in twice. `check_edge` never asks for it; planners call it.
+`check_edge_certified` asks only for an edge that is enclosed but not proven safe, and
+builds the path through a closure only then. `ReachChecker` uses it, with the box at `from`
+as the root and no path. And the models of `reach` answer only after
+`certify_collisions(max_splits, inputs)`. They pick the root state whose factor values lead
+to a point of a cover set inside an obstacle, where polyzonotope's `intersection_witness`
+finds one, and the root's center otherwise. `CollisionInputs::Nominal` replays under the
+center of every input set, one admissible input, which proves "some admissible input
+collides". `CollisionInputs::Full` replays under the whole input sets, which proves "every
+admissible input collides". `check_edge_certified` keeps the witness only if it passes a
+plain-`f64` sanity check (a valid obstacle, and an enclosure of the right dimension inside
+it that overlaps the interval hull of one of the edge's cover sets: the path before the edge
+was proven safe, so a proven collision lies on the edge). That check guards against hook
+bugs; it is not a proof. `WithSteering` forwards the hook.
 
 A cargo feature was rejected: a feature that changes the shape of `Unsafe` is not additive,
-so enabling it in one crate of a build would break matches in another. Once polyzonotope
-offers a certified witness, a model with exact sets can implement the hook by calling it.
+so enabling it in one crate of a build would break matches in another.
 
 Both `Unsafe` and `Indeterminate` are rejections, so a wrong witness can only cost a
 diagnostic, never soundness: `Safe` is decided before the hook runs.
@@ -153,8 +171,10 @@ rejection.
 
 ## The `sound` feature
 
-`sound` forwards to `polyzonotope/sound`, which rounds outward with inari, and, with
-`reach`, to `polyzonotope-reach/sound`. Without it, polyzonotope computes in plain `f64`.
+`sound` forwards to `polyzonotope/sound`, which rounds outward with error-free
+transformations and works without `std`, and, with `reach`, to `polyzonotope-reach/sound`.
+`sound-inari` takes the rounding from inari instead, up to one ulp tighter. Without either,
+polyzonotope computes in plain `f64`.
 
 - Claims of rigor are made **only with `sound`**. Without it, `Safe` means "safe up to
   floating-point rounding". Docs, examples and reports must say which mode produced a
@@ -166,7 +186,7 @@ rejection.
   of them, which is exact.
 - Nominal states and controls are plain `f64`. They label nodes and choose inputs. Safety
   never depends on them: only the sets are checked.
-- inari needs x86-64 with AVX2 and FMA (Haswell or newer) or AArch64.
+- `sound-inari` needs `std` and x86-64 with AVX2 and FMA (Haswell or newer) or AArch64.
   `.cargo/config.toml` sets `-C target-cpu=haswell` for x86-64, as polyzonotope does.
   Every gate runs both with and without `sound`.
 
@@ -437,6 +457,16 @@ products of every `n - 1` generators (entry `i` is `(-1)^i` times the minor with
   polyzonotope, which is rigorous with `sound`.
 - **Inflation.** With a tolerance `δ > 0`, the `n` generators `δ eᵢ` are appended to `B`,
   which proves `A ⊆ B ⊕ [-δ, δ]ⁿ` exactly as above.
+- **Beyond the facets.** In one dimension and above four, polyzonotope's
+  `zonotope_containment` decides instead: a Sadraddini–Tedrake certificate proves
+  `Inside` and a separating direction proves `NotInside` (`Some(false)`, here a proof),
+  both checked with outward rounding. It answers `Unknown` for sets that nearly touch, and
+  `decide_within` then claims nothing, which keeps `Dedup::Proven`'s hull fallback.
+- **Cost.** The certificate takes 50 to 90 ms per check in two or three dimensions with
+  many generators, and about a second in six dimensions with 24. In 2 to 4 dimensions,
+  where the facet test runs, more than twelve generators or a rank that cannot be proven
+  therefore answer `None`, as before: the hull fallback is far cheaper, and dedup runs
+  once per node.
 
 `decide_within(inner, outer, tolerance, max_splits)` answers `None` when the shape is not
 handled, and then claims nothing:
@@ -502,14 +532,8 @@ What the dependencies would need to provide for this crate to drop its local sta
 
 **polyzonotope**
 
-- **Set-in-set containment**, at least zonotope-in-zonotope in every dimension and for
-  more generators, so that `Dedup::Proven` needs no hull fallback (today `decide_within`
-  handles zonotopes in 2 to 4 dimensions with at most 12 generators).
-- **A certified witness** for `Intersection::Intersects`, so that an exact or
-  under-approximated set can prove `Unsafe` through `Reach::certify_collision`: the factor
-  values of a point of the set itself, plus an outward-rounded enclosure of its image that
-  is proven inside every facet of the polytope.
-- **Under-approximations**, or an exactness flag, for the same reason.
+- **Set-in-set containment beyond zonotopes**, so that `Dedup::Proven` decides sets with
+  shared factors as well.
 - **NaN facets in `containment`.** A facet with a NaN offset never refutes containment, so
   a set far outside it is reported `Inside`. `PolytopeGoal` guards against this locally.
 - **Convex hull or union enclosures** of several sets in one set. `models::Nonlinear` could
@@ -603,8 +627,7 @@ through polyzonotope's harness; fuzzing of the checker inputs.
 - Set splitting and adaptive steps in `models::Nonlinear` (see the polyzonotope needs above).
 - Refinement beyond set splitting: time splitting, initial-set bisection, and budget
   escalation.
-- Reusing `sampling-planning` trees once they carry per-node payloads; proven containment
-  above four dimensions or twelve generators.
+- Reusing `sampling-planning` trees once they carry per-node payloads.
 - Safety-constrained trajectory planning: optimize nominal controls under proven set
   constraints. Fail-safe maneuvers.
 - An optional `temporal-control` adapter for timed plans.

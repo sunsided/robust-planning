@@ -114,7 +114,7 @@ jobs:
       fail-fast: false
       matrix:
         # Platform-independent code; macOS/Windows minutes are costly on a private repo.
-        # `sound` (inari) needs AVX2 and FMA, which the Linux x86-64 runners have.
+        # `sound-inari` (inari) needs AVX2 and FMA, which the Linux x86-64 runners have.
         os: [ubuntu-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,6 +128,8 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo nextest run --workspace --all-features
+      # All features select inari; this runs the default `sound` backend.
+      - run: cargo nextest run --workspace --features sound,reach
       # Remove for binary-only crates (no library target, no doctests).
       - run: cargo test --workspace --all-features --doc
 
@@ -194,7 +196,7 @@ jobs:
     name: semver
     if: github.event_name == 'pull_request'
     env:
-      # The heuristic feature group enables `sound`, whose inari dependency needs AVX2 and FMA;
+      # The heuristic feature group enables `sound-inari`, whose inari dependency needs AVX2 and FMA;
       # set explicitly so the baseline build does not depend on .cargo/config.toml discovery.
       RUSTFLAGS: -C target-cpu=haswell
     runs-on: ubuntu-latest

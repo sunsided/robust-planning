@@ -3,7 +3,7 @@
 use polyzonotope::{Containment, Interval, IntervalBox, Polytope, SparsePolyZonotope, Zonotope};
 use sampling_planning::{Euclidean, Validity, ValidityChecker};
 
-use crate::{Obstacles, Reach, SafetyVerdict, Steer, check_edge};
+use crate::{Obstacles, Reach, SafetyVerdict, Steer, check_edge_certified};
 
 /// Checks states and motions of `sampling-planning`'s planners with reachable sets.
 ///
@@ -18,7 +18,10 @@ use crate::{Obstacles, Reach, SafetyVerdict, Steer, check_edge};
 ///    as well and edges chain soundly.
 ///
 /// Only then is the motion [`Validity::Valid`]. Anything unproven is [`Validity::Unknown`]
-/// and rejected by the planners. For uncertainty that grows along a branch, use
+/// and rejected by the planners. A motion the model proves to collide, through
+/// [`Reach::certify_collision`] with the box at `from` as the root and no path before it,
+/// is [`Validity::Invalid`]; that proof holds for a system that is in the box at `from`,
+/// which is the tube assumption. For uncertainty that grows along a branch, use
 /// [`RobustRrt`](crate::RobustRrt), which keeps the propagated set per node.
 #[derive(Debug, Clone)]
 pub struct ReachChecker<R, const N: usize> {
@@ -118,8 +121,16 @@ impl<R: Reach<N> + Steer<N, R::Control>, const N: usize> ValidityChecker<Euclide
 
         let initial = SparsePolyZonotope::from_zonotope(&Zonotope::from_box(&self.tube(from)));
         let mut cover = Vec::new();
-        let (verdict, end_set) =
-            check_edge(&self.reach, &self.obstacles, &initial, &control, &mut cover);
+        // The tube around `from` is the root: the edge starts there, with no path before it.
+        let (verdict, end_set) = check_edge_certified(
+            &self.reach,
+            &self.obstacles,
+            &initial,
+            Vec::new,
+            &initial,
+            &control,
+            &mut cover,
+        );
         let Some(end_set) = end_set.filter(|_| verdict == SafetyVerdict::Safe) else {
             return verdict.into();
         };

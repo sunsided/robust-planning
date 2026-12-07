@@ -1,8 +1,11 @@
 //! Certified collisions: `Unsafe` carries a witness only when the model certifies one.
 
+use core::cell::Cell;
+
 use polyzonotope::{Interval, IntervalBox, Polytope, SparsePolyZonotope, Zonotope};
 use robust_planning::{
     Obstacles, Reach, ReachChecker, SafetyVerdict, WithSteering, Witness, check_edge,
+    check_edge_certified,
 };
 use sampling_planning::{Euclidean, StraightLine, Validity, ValidityChecker};
 
@@ -22,11 +25,21 @@ fn obstacles() -> Obstacles {
     Obstacles::new(vec![far, near], 4)
 }
 
+/// A witness with the enclosure `[lo, hi]` in every one of `n` axes, at obstacle `obstacle`.
+fn witness(lo: f64, hi: f64, n: usize, obstacle: usize) -> Witness {
+    Witness {
+        step: 3,
+        obstacle,
+        time: Interval::new(0.25, 0.5),
+        enclosure: IntervalBox(vec![Interval::new(lo, hi); n]),
+    }
+}
+
 /// A model whose every edge is covered by the box `[1, 2]²`, which lies inside an obstacle,
-/// and whose collision hook returns `witness` for every set and obstacle.
+/// and whose collision hook returns `witness`.
 struct Overlap {
     /// What [`Reach::certify_collision`] returns; `None` keeps the default behavior.
-    witness: Option<Vec<f64>>,
+    witness: Option<Witness>,
 }
 
 impl Reach<2> for Overlap {
@@ -47,20 +60,24 @@ impl Reach<2> for Overlap {
     fn certify_collision(
         &self,
         _: &SparsePolyZonotope,
+        _: &[[f64; 2]],
         _: &[f64; 2],
-        _: &SparsePolyZonotope,
-        _: &Polytope,
-    ) -> Option<Vec<f64>> {
+        _: &[SparsePolyZonotope],
+        _: &Obstacles,
+    ) -> Option<Witness> {
         self.witness.clone()
     }
 }
 
-/// Checks one edge of `model` from the box `[1, 2]²`.
+/// Checks one edge of `model` from the box `[1, 2]²`, which is also the root.
 fn verdict(model: &impl Reach<2, Control = [f64; 2]>) -> SafetyVerdict {
-    check_edge(
+    let start = square(1.0, 2.0);
+    check_edge_certified(
         model,
         &obstacles(),
-        &square(1.0, 2.0),
+        &start,
+        Vec::new,
+        &start,
         &[1.5, 1.5],
         &mut Vec::new(),
     )
@@ -98,39 +115,52 @@ fn overlap_without_a_witness_is_indeterminate() {
 #[test]
 fn certified_witness_makes_the_edge_unsafe() {
     let model = Overlap {
-        witness: Some(vec![1.5, 1.5]),
+        witness: Some(witness(1.4, 1.6, 2, 1)),
     };
 
     assert_eq!(
         verdict(&model),
-        SafetyVerdict::Unsafe(Witness {
-            point: vec![1.5, 1.5],
-            set: 0,
-            obstacle: 1,
-        }),
-        "the far obstacle rejects the point, the near one accepts it"
+        SafetyVerdict::Unsafe(witness(1.4, 1.6, 2, 1))
+    );
+    assert_eq!(
+        check_edge(
+            &model,
+            &obstacles(),
+            &square(1.0, 2.0),
+            &[1.5, 1.5],
+            &mut Vec::new()
+        )
+        .0,
+        SafetyVerdict::Indeterminate,
+        "the planners' edge check never asks for a proof"
     );
 }
 
 #[test]
 fn implausible_witness_is_dropped() {
-    for point in [vec![5.0, 5.0], vec![2.5, 2.5], vec![1.5]] {
+    for bad in [
+        witness(1.4, 1.6, 2, 0),
+        witness(1.4, 1.6, 2, 7),
+        witness(2.5, 3.5, 2, 1),
+        witness(2.5, 2.9, 2, 1),
+        witness(1.4, 1.6, 1, 1),
+    ] {
         let model = Overlap {
-            witness: Some(point.clone()),
+            witness: Some(bad.clone()),
         };
 
         assert_eq!(
             verdict(&model),
             SafetyVerdict::Indeterminate,
-            "{point:?} is outside the obstacle, outside the set or of the wrong dimension"
+            "{bad:?} is outside its obstacle or the edge's sets, names none, or has the wrong dimension"
         );
     }
 }
 
 #[test]
-fn safe_edges_never_become_unsafe() {
+fn safe_edges_never_become_unsafe_nor_replay_their_path() {
     let model = Overlap {
-        witness: Some(vec![1.5, 1.5]),
+        witness: Some(witness(1.4, 1.6, 2, 0)),
     };
     let clear = Obstacles::new(
         vec![Polytope::from_box(&IntervalBox(vec![
@@ -141,15 +171,23 @@ fn safe_edges_never_become_unsafe() {
         ]))],
         4,
     );
-    let (verdict, _) = check_edge(
+    let asked = Cell::new(false);
+    let start = square(1.0, 2.0);
+    let (verdict, _) = check_edge_certified(
         &model,
         &clear,
-        &square(1.0, 2.0),
+        &start,
+        || {
+            asked.set(true);
+            Vec::new()
+        },
+        &start,
         &[1.5, 1.5],
         &mut Vec::new(),
     );
 
     assert_eq!(verdict, SafetyVerdict::Safe);
+    assert!(!asked.get(), "the path of a safe edge is never built");
 }
 
 #[test]
@@ -176,11 +214,12 @@ fn edges_the_model_cannot_enclose_are_indeterminate_without_a_witness() {
         fn certify_collision(
             &self,
             _: &SparsePolyZonotope,
+            _: &[[f64; 2]],
             _: &[f64; 2],
-            _: &SparsePolyZonotope,
-            _: &Polytope,
-        ) -> Option<Vec<f64>> {
-            Some(vec![1.5, 1.5])
+            _: &[SparsePolyZonotope],
+            _: &Obstacles,
+        ) -> Option<Witness> {
+            Some(witness(1.4, 1.6, 2, 1))
         }
     }
 
@@ -195,10 +234,13 @@ fn edges_the_model_cannot_enclose_are_indeterminate_without_a_witness() {
     );
 
     for obstacles in [clear, obstacles()] {
-        let (verdict, end) = check_edge(
+        let start = square(1.0, 2.0);
+        let (verdict, end) = check_edge_certified(
             &Refuses,
             &obstacles,
-            &square(1.0, 2.0),
+            &start,
+            Vec::new,
+            &start,
             &[1.5, 1.5],
             &mut Vec::new(),
         );
@@ -220,7 +262,7 @@ fn checker_reports_a_certified_collision_as_invalid_through_with_steering() {
     let (from, to) = ([1.5, 1.5], [1.6, 1.5]);
 
     assert_eq!(
-        checker(Some(vec![1.5, 1.5])).check_motion(&Euclidean::<2>, &from, &to),
+        checker(Some(witness(1.4, 1.6, 2, 1))).check_motion(&Euclidean::<2>, &from, &to),
         Validity::Invalid
     );
     assert_eq!(

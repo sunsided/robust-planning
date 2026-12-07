@@ -3,7 +3,8 @@
 use polyzonotope::{SparsePolyZonotope, Zonotope};
 use polyzonotope_reach::{Dynamics, NonlinearReach, NonlinearSettings};
 
-use crate::Reach;
+use super::{Certification, CollisionInputs, witness};
+use crate::{Obstacles, Reach, Witness};
 
 /// A [`Reach`] model of the nonlinear system `x' = f(x, u)` with `N` states.
 ///
@@ -49,6 +50,8 @@ use crate::Reach;
 pub struct Nonlinear<D, const N: usize> {
     /// The dynamics with their step settings.
     reach: NonlinearReach<D>,
+    /// Whether and how the model proves collisions; `None` by default.
+    certification: Option<Certification>,
 }
 
 impl<D: Dynamics, const N: usize> Nonlinear<D, N> {
@@ -64,7 +67,19 @@ impl<D: Dynamics, const N: usize> Nonlinear<D, N> {
 
         Self {
             reach: NonlinearReach::new(dynamics, settings),
+            certification: None,
         }
+    }
+
+    /// The model that proves collisions for [`Reach::certify_collision`], replaying the
+    /// path under `inputs`, with `max_splits` splits per containment test; see the
+    /// [module docs](super#collision-proofs). The replay splits and merges sets as
+    /// [`NonlinearSettings`] allow, unlike [`Reach::propagate`], since it needs no single
+    /// end set.
+    #[must_use]
+    pub const fn certify_collisions(mut self, max_splits: usize, inputs: CollisionInputs) -> Self {
+        self.certification = Some(Certification { max_splits, inputs });
+        self
     }
 }
 
@@ -87,5 +102,32 @@ impl<D: Dynamics, const N: usize> Reach<N> for Nonlinear<D, N> {
         super::chain(initial, control, cover, |set, input| {
             self.reach.step(set, input).ok()
         })
+    }
+
+    /// Replays the path from a box around one root state with `first_inside`; `None`
+    /// unless [`certify_collisions`](Self::certify_collisions) switched it on, or if a
+    /// step of the replay fails.
+    fn certify_collision(
+        &self,
+        root: &SparsePolyZonotope,
+        path: &[Self::Control],
+        control: &Self::Control,
+        cover: &[SparsePolyZonotope],
+        obstacles: &Obstacles,
+    ) -> Option<Witness> {
+        let certification = self.certification?;
+        let start = certification.start(root, cover, obstacles);
+        let inputs = certification.inputs(path, control);
+
+        self.reach
+            .first_inside(
+                &start,
+                &inputs,
+                obstacles.polytopes(),
+                certification.max_splits,
+            )
+            .ok()
+            .flatten()
+            .map(witness)
     }
 }

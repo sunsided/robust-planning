@@ -11,9 +11,11 @@
 //! - [`Reach`]: propagates a reachable set along one edge under one control. Implement it for
 //!   your dynamics, or enable the `reach` feature for the models in `models`, built on
 //!   polyzonotope-reach.
-//!   Its optional [`Reach::certify_collision`] hook lets a model whose sets are exact turn an
-//!   unproven edge into [`SafetyVerdict::Unsafe`] with a [`Witness`]; [`check_edge`] runs
-//!   one edge check.
+//!   Its optional [`Reach::certify_collision`] hook lets a model prove that an unproven
+//!   edge collides, by replaying the path from the root, which turns it into
+//!   [`SafetyVerdict::Unsafe`] with a [`Witness`]. [`check_edge`] runs one edge check for
+//!   planners, which accept only safe edges; [`check_edge_certified`] also asks for that
+//!   proof.
 //! - [`Steer`]: picks the control of one edge. Implement it on the model, or pair a model
 //!   with a steering function through [`WithSteering`]; `sampling-planning`'s
 //!   [`StraightLine`](sampling_planning::StraightLine) steers models whose control is a
@@ -69,7 +71,7 @@ pub use cost::Cost;
 pub use goal::{Goal, PolytopeGoal};
 pub use node::Node;
 pub use obstacles::Obstacles;
-pub use reach::{Reach, check_edge};
+pub use reach::{Reach, check_edge, check_edge_certified};
 pub use robust_rrt::RobustRrt;
 pub use robust_rrt_star::RobustRrtStar;
 pub use search::ReachSearch;

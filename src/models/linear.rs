@@ -3,7 +3,8 @@
 use polyzonotope::{Reduction, SparsePolyZonotope, Zonotope};
 use polyzonotope_reach::{LinearReach, LinearSystem, ReachError};
 
-use crate::Reach;
+use super::{Certification, CollisionInputs, witness};
+use crate::{Obstacles, Reach, Witness};
 
 /// A [`Reach`] model of the linear system `x' = A x + B u` with `N` states.
 ///
@@ -44,6 +45,8 @@ pub struct Linear<const N: usize> {
     /// Zonotope order (generators per dimension, at least 1) the time-point set is reduced
     /// to after every step.
     order: f64,
+    /// Whether and how the model proves collisions; `None` by default.
+    certification: Option<Certification>,
 }
 
 impl<const N: usize> Linear<N> {
@@ -72,7 +75,17 @@ impl<const N: usize> Linear<N> {
         Ok(Self {
             reach: LinearReach::new(system, step, taylor_terms)?,
             order,
+            certification: None,
         })
+    }
+
+    /// The model that proves collisions for [`Reach::certify_collision`], replaying the
+    /// path under `inputs`, with `max_splits` splits per containment test; see the
+    /// [module docs](super#collision-proofs).
+    #[must_use]
+    pub const fn certify_collisions(mut self, max_splits: usize, inputs: CollisionInputs) -> Self {
+        self.certification = Some(Certification { max_splits, inputs });
+        self
     }
 }
 
@@ -96,5 +109,31 @@ impl<const N: usize> Reach<N> for Linear<N> {
 
             Some(step)
         })
+    }
+
+    /// Replays the path from a box around one root state with `first_inside`, reducing
+    /// the carried set like [`Reach::propagate`]; `None` unless
+    /// [`certify_collisions`](Self::certify_collisions) switched it on.
+    fn certify_collision(
+        &self,
+        root: &SparsePolyZonotope,
+        path: &[Self::Control],
+        control: &Self::Control,
+        cover: &[SparsePolyZonotope],
+        obstacles: &Obstacles,
+    ) -> Option<Witness> {
+        let certification = self.certification?;
+        let start = certification.start(root, cover, obstacles);
+        let inputs = certification.inputs(path, control);
+
+        self.reach
+            .first_inside(
+                &start,
+                &inputs,
+                Some((self.order, Reduction::Girard)),
+                obstacles.polytopes(),
+                certification.max_splits,
+            )
+            .map(witness)
     }
 }

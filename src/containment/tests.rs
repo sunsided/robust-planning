@@ -67,7 +67,7 @@ fn a_segment_bounds_its_own_direction() {
 }
 
 #[test]
-fn shared_factors_and_other_dimensions_are_not_decided() {
+fn shared_factors_are_not_decided_but_five_dimensions_are() {
     let shared = SparsePolyZonotope::new(
         DVector::from_column_slice(&[0.0, 0.0]),
         DMatrix::from_column_slice(2, 2, &[1.0, 0.0, 0.0, 1.0]),
@@ -98,8 +98,18 @@ fn shared_factors_and_other_dimensions_are_not_decided() {
             0.0,
             8
         ),
-        None,
-        "five dimensions are not decided"
+        Some(true),
+        "the certificate decides above four dimensions"
+    );
+    assert_eq!(
+        decide_within(
+            &hypercube.translate(&DVector::from_element(5, 1.5)),
+            &hypercube,
+            0.0,
+            8
+        ),
+        Some(false),
+        "a separating direction proves a shifted copy sticks out"
     );
 }
 

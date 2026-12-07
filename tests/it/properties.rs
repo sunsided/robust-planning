@@ -17,9 +17,10 @@ fn verdict() -> impl Strategy<Value = SafetyVerdict> {
         Just(SafetyVerdict::Safe),
         Just(SafetyVerdict::Indeterminate),
         (0..4_usize).prop_map(|obstacle| SafetyVerdict::Unsafe(Witness {
-            point: vec![0.0, 0.0],
-            set: 0,
+            step: 0,
             obstacle,
+            time: Interval::point(0.0),
+            enclosure: IntervalBox(vec![Interval::point(0.0); 2]),
         })),
     ]
 }
