@@ -5,8 +5,8 @@ use nalgebra::{DMatrix, DVector};
 use polyzonotope::{Intersection, Interval, IntervalBox, Polytope, SparsePolyZonotope, Zonotope};
 use polyzonotope_reach::{LinearSystem, NonlinearSettings, Polynomial};
 use rand_pcg::Pcg64Mcg;
-use robust_planning::models::{Linear, Nonlinear};
-use robust_planning::{Obstacles, Reach, SafetyVerdict, check_edge};
+use robust_planning::models::{CollisionInputs, Linear, Nonlinear};
+use robust_planning::{Obstacles, Reach, SafetyVerdict, check_edge, check_edge_certified};
 use sampling_planning::{rand_core::SeedableRng, unit_f64};
 
 use crate::affine::Affine;
@@ -265,4 +265,57 @@ fn refused_steps_leave_the_edge_indeterminate() {
 
     assert_eq!(verdict, SafetyVerdict::Indeterminate);
     assert_eq!(end, None);
+}
+
+/// Checks the second half of a ten-step edge of `model` from the root `set([1, 0], 0.05)`,
+/// with the first half as the path, against a small box around the set's center at step 8.
+fn certified<R: Reach<2, Control = Vec<Zonotope>>>(model: &R) -> SafetyVerdict {
+    let root = set([1.0, 0.0], 0.05);
+    let control = vec![input([0.5, 0.0], 0.05); 10];
+    let (path, edge) = (control[..5].to_vec(), control[5..].to_vec());
+    let initial = model
+        .propagate(&root, &path, &mut Vec::new())
+        .expect("the path is proven");
+    let at_step_8 = model
+        .propagate(&root, &control[..8].to_vec(), &mut Vec::new())
+        .expect("the path is proven")
+        .interval_hull();
+    let middle: Vec<f64> = at_step_8.0.iter().map(|r| r.lo.midpoint(r.hi)).collect();
+    let obstacles = Obstacles::new(
+        vec![Polytope::from_box(&square([middle[0], middle[1]], 0.02))],
+        SPLITS,
+    );
+
+    check_edge_certified(
+        model,
+        &obstacles,
+        &root,
+        || vec![path.clone()],
+        &initial,
+        &edge,
+        &mut Vec::new(),
+    )
+    .0
+}
+
+/// The edge through the obstacle is `Unsafe` once the model certifies collisions, with a
+/// witness on the edge (after the 5 steps of the path) inside the obstacle, and stays
+/// `Indeterminate` otherwise.
+#[test]
+fn certified_models_prove_collisions_on_the_edge() {
+    let unsafe_on_edge = |verdict: SafetyVerdict| match verdict {
+        SafetyVerdict::Unsafe(w) => (5..10).contains(&w.step) && w.obstacle == 0,
+        _ => false,
+    };
+    let linear = || Linear::<2>::new(rotation(), STEP, 4, 20.0).expect("the step is valid");
+    let nonlinear = || Nonlinear::<_, 2>::new(drag(), NonlinearSettings::new(STEP));
+
+    assert_eq!(certified(&linear()), SafetyVerdict::Indeterminate);
+    assert!(unsafe_on_edge(certified(
+        &linear().certify_collisions(SPLITS, CollisionInputs::Nominal)
+    )));
+    assert_eq!(certified(&nonlinear()), SafetyVerdict::Indeterminate);
+    assert!(unsafe_on_edge(certified(
+        &nonlinear().certify_collisions(SPLITS, CollisionInputs::Nominal)
+    )));
 }

@@ -1,6 +1,6 @@
 //! Reachable sets along one edge: the seam to the dynamics model.
 
-use polyzonotope::{Polytope, SparsePolyZonotope};
+use polyzonotope::SparsePolyZonotope;
 
 use crate::{Obstacles, SafetyVerdict, Witness};
 
@@ -40,32 +40,34 @@ pub trait Reach<const N: usize> {
         cover: &mut Vec<SparsePolyZonotope>,
     ) -> Option<SparsePolyZonotope>;
 
-    /// Certifies a state the real system reaches in `set` that lies inside `obstacle`.
+    /// Proves that the system collides on the edge from `initial` under `control`.
     ///
-    /// `set` is one of the cover sets [`Reach::propagate`] produced from `initial` under
-    /// `control`, which identify the edge.
-    /// The hook behind [`SafetyVerdict::Unsafe`]. Edge checks call it only for edges that
-    /// are not proven safe, once per cover set and obstacle, and turn the first point it
-    /// returns into a [`Witness`]. The default returns `None`, so such edges stay
+    /// The hook behind [`SafetyVerdict::Unsafe`]. [`check_edge_certified`] calls it once
+    /// for an edge it could not prove safe, with the `root` set of the search, the controls
+    /// of the `path` from the root to the edge's start, the edge's `control` and its `cover`
+    /// sets. The default returns `None`, so such edges stay
     /// [`SafetyVerdict::Indeterminate`].
     ///
-    /// Return `Some(point)` only if `point` is proven to be a state the real system can
-    /// actually reach on the edge, and proven to lie in `obstacle`. Cover sets are
-    /// over-approximations, so a point of `set` is in general *not* such a state; only a
-    /// model whose cover set is exact or under-approximated can certify one. polyzonotope
-    /// has no certified witness, so this is for models that prove it themselves.
+    /// Return a [`Witness`] only if it is a proof: the real system, started in `root` and
+    /// driven along `path` and then `control`, is inside obstacle `witness.obstacle` at
+    /// every time in `witness.time`. The cover sets are over-approximations, so a cover set
+    /// inside an obstacle proves nothing; replaying the path from a small box around one
+    /// state of `root` does, once the replayed sets fit inside the obstacle. That is what
+    /// the models of the `reach` feature do, if asked to.
     ///
-    /// The returned point is sanity-checked in plain `f64` (inside `obstacle` and inside the
-    /// interval hull of `set`) and dropped if it fails, which keeps the verdict
-    /// `Indeterminate`. That check is a guard against hook bugs, not a proof.
+    /// The witness is sanity-checked in plain `f64` (a valid obstacle index, and an
+    /// enclosure of the right dimension inside that obstacle) and dropped if it fails,
+    /// which keeps the verdict `Indeterminate`. That check is a guard against hook bugs,
+    /// not a proof.
     fn certify_collision(
         &self,
-        initial: &SparsePolyZonotope,
+        root: &SparsePolyZonotope,
+        path: &[Self::Control],
         control: &Self::Control,
-        set: &SparsePolyZonotope,
-        obstacle: &Polytope,
-    ) -> Option<Vec<f64>> {
-        let _ = (initial, control, set, obstacle);
+        cover: &[SparsePolyZonotope],
+        obstacles: &Obstacles,
+    ) -> Option<Witness> {
+        let _ = (root, path, control, cover, obstacles);
 
         None
     }
@@ -77,11 +79,12 @@ pub trait Reach<const N: usize> {
 /// end set, which is `None` exactly when [`Reach::propagate`] could not enclose the edge.
 /// The verdict is [`SafetyVerdict::Safe`] only if the model enclosed the edge and every
 /// cover set is proven disjoint from every obstacle, so a `Safe` verdict always comes with
-/// an end set. An edge that is not proven safe is [`SafetyVerdict::Unsafe`] if
-/// [`Reach::certify_collision`] certifies a collision, and [`SafetyVerdict::Indeterminate`]
-/// otherwise. An edge the model could not enclose, and an empty cover, are `Indeterminate`
-/// without asking for a witness: a model that reports no sets, or not all of them, has not
-/// shown where the system goes.
+/// an end set; otherwise it is [`SafetyVerdict::Indeterminate`]. An empty cover is
+/// `Indeterminate` too: a model that reports no sets has not shown where the system goes.
+///
+/// Never [`SafetyVerdict::Unsafe`]: planners accept only `Safe` edges, so proving a
+/// collision would cost them a replay for nothing. [`check_edge_certified`] asks the model
+/// for that proof.
 ///
 /// # Panics
 ///
@@ -100,57 +103,62 @@ pub fn check_edge<R: Reach<N>, const N: usize>(
         return (SafetyVerdict::Indeterminate, end);
     }
 
-    let verdict = match obstacles.check_sets(cover) {
-        SafetyVerdict::Safe => SafetyVerdict::Safe,
-        unproven => find_witness(reach, obstacles, initial, control, cover)
-            .map_or(unproven, SafetyVerdict::Unsafe),
-    };
-
-    (verdict, end)
+    (obstacles.check_sets(cover), end)
 }
 
-/// The first collision [`Reach::certify_collision`] certifies over every cover set and
-/// obstacle, in time order, if it passes [`is_plausible`].
-fn find_witness<R: Reach<N>, const N: usize>(
+/// [`check_edge`], then, for an edge the model enclosed but could not prove safe,
+/// [`Reach::certify_collision`]: the verdict is [`SafetyVerdict::Unsafe`] if the model
+/// proves a collision and the witness passes a sanity check, and
+/// [`SafetyVerdict::Indeterminate`] otherwise.
+///
+/// `root` is the start set of the search and `path` gives the controls from it to
+/// `initial`. `path` is called only when a collision proof is asked for, so a proven-safe
+/// edge costs nothing extra. An edge the model could not enclose, and an empty cover,
+/// stay `Indeterminate` without asking.
+///
+/// # Panics
+///
+/// Panics if the model's sets do not have the obstacles' dimension.
+pub fn check_edge_certified<R: Reach<N>, const N: usize>(
     reach: &R,
     obstacles: &Obstacles,
+    root: &SparsePolyZonotope,
+    path: impl FnOnce() -> Vec<R::Control>,
     initial: &SparsePolyZonotope,
     control: &R::Control,
-    cover: &[SparsePolyZonotope],
-) -> Option<Witness> {
-    cover.iter().enumerate().find_map(|(set_index, set)| {
-        obstacles
-            .polytopes()
-            .iter()
-            .enumerate()
-            .find_map(|(obstacle_index, obstacle)| {
-                let point = reach.certify_collision(initial, control, set, obstacle)?;
+    cover: &mut Vec<SparsePolyZonotope>,
+) -> (SafetyVerdict, Option<SparsePolyZonotope>) {
+    let (verdict, end) = check_edge(reach, obstacles, initial, control, cover);
+    if verdict.is_safe() || end.is_none() || cover.is_empty() {
+        return (verdict, end);
+    }
 
-                is_plausible(&point, set, obstacle).then_some(Witness {
-                    point,
-                    set: set_index,
-                    obstacle: obstacle_index,
-                })
-            })
-    })
+    let witness = reach
+        .certify_collision(root, &path(), control, cover, obstacles)
+        .filter(|w| is_plausible(w, obstacles, N));
+
+    (witness.map_or(verdict, SafetyVerdict::Unsafe), end)
 }
 
-/// Whether `point` has the set's dimension and lies, in plain `f64`, inside `obstacle` and
-/// inside the interval hull of `set`.
+/// Whether `witness` names an obstacle and its enclosure has `n` dimensions and lies, in
+/// plain `f64`, inside that obstacle.
 ///
 /// A guard against hooks that return garbage, not a proof: near a boundary it may reject a
-/// correctly certified point, which only costs the witness.
-fn is_plausible(point: &[f64], set: &SparsePolyZonotope, obstacle: &Polytope) -> bool {
-    let hull = set.interval_hull();
-    let in_hull = point.len() == hull.dim()
-        && point
-            .iter()
-            .zip(&hull.0)
-            .all(|(x, range)| range.contains(*x, 0.0));
-    let in_obstacle = obstacle.facets.iter().all(|h| {
-        h.normal.len() == point.len()
-            && h.normal.iter().zip(point).map(|(a, x)| a * x).sum::<f64>() <= h.offset
-    });
+/// correctly certified collision, which only costs the witness.
+fn is_plausible(witness: &Witness, obstacles: &Obstacles, n: usize) -> bool {
+    let Some(obstacle) = obstacles.polytopes().get(witness.obstacle) else {
+        return false;
+    };
+    let enclosure = &witness.enclosure.0;
 
-    in_hull && in_obstacle
+    enclosure.len() == n
+        && obstacle.facets.iter().all(|h| {
+            h.normal.len() == n
+                && h.normal
+                    .iter()
+                    .zip(enclosure)
+                    .map(|(&a, x)| (a * x.lo).max(a * x.hi))
+                    .sum::<f64>()
+                    <= h.offset
+        })
 }

@@ -5,10 +5,10 @@
 //! traits. A model that only propagates sets is paired with a steering function through
 //! [`WithSteering`].
 
-use polyzonotope::{Polytope, SparsePolyZonotope};
+use polyzonotope::SparsePolyZonotope;
 use sampling_planning::{Euclidean, Steering, StraightLine};
 
-use crate::Reach;
+use crate::{Obstacles, Reach, Witness};
 
 /// Picks the control of type `C` that moves a nominal state toward a target.
 ///
@@ -106,13 +106,14 @@ impl<R: Reach<N>, S, const N: usize> Reach<N> for WithSteering<R, S> {
     /// collision certificates.
     fn certify_collision(
         &self,
-        initial: &SparsePolyZonotope,
+        root: &SparsePolyZonotope,
+        path: &[Self::Control],
         control: &Self::Control,
-        set: &SparsePolyZonotope,
-        obstacle: &Polytope,
-    ) -> Option<Vec<f64>> {
+        cover: &[SparsePolyZonotope],
+        obstacles: &Obstacles,
+    ) -> Option<Witness> {
         self.reach
-            .certify_collision(initial, control, set, obstacle)
+            .certify_collision(root, path, control, cover, obstacles)
     }
 }
 

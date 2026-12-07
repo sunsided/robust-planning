@@ -1,6 +1,6 @@
 //! The three-valued result of a conservative safety check.
 
-use polyzonotope::Intersection;
+use polyzonotope::{Intersection, Interval, IntervalBox};
 use sampling_planning::Validity;
 
 /// The result of a conservative safety check.
@@ -14,29 +14,35 @@ pub enum SafetyVerdict {
     ///
     /// A proof only with the `sound` feature; without it, up to floating-point rounding.
     Safe,
-    /// Some reachable state provably lies in an unsafe region; carries that state.
+    /// The system provably enters an unsafe region; carries the proof.
     ///
-    /// Never produced from an over-approximated set alone: a point of the enclosure inside
-    /// an obstacle need not be reachable. Only a model's
-    /// [`Reach::certify_collision`](crate::Reach::certify_collision) hook can produce it;
-    /// without a certified witness the verdict stays [`SafetyVerdict::Indeterminate`].
+    /// Never produced from the edge's over-approximated sets alone: a point of an enclosure
+    /// inside an obstacle need not be reachable. Only a model's
+    /// [`Reach::certify_collision`](crate::Reach::certify_collision) hook can produce it,
+    /// through [`check_edge_certified`](crate::check_edge_certified); without a certified
+    /// collision the verdict stays [`SafetyVerdict::Indeterminate`].
     Unsafe(Witness),
     /// Neither could be proven; refine or reject.
     Indeterminate,
 }
 
-/// A certified collision: a state the real system reaches that lies in an obstacle.
+/// A certified collision: the real system, started from a state of the root set and driven
+/// along the path to the edge, is inside an obstacle at every time in [`Witness::time`].
 ///
-/// Produced only from a point returned by
-/// [`Reach::certify_collision`](crate::Reach::certify_collision).
+/// Produced only by [`Reach::certify_collision`](crate::Reach::certify_collision); what it
+/// proves about the inputs (one admissible input, or every one) is up to the model; the
+/// `models` of the `reach` feature document theirs on `CollisionInputs`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Witness {
-    /// The colliding state; has the sets' dimension.
-    pub point: Vec<f64>,
-    /// Index of the cover set the state lies in, in the edge's time order.
-    pub set: usize,
+    /// The model's time step, counted from the root, whose sets were proven inside.
+    pub step: usize,
     /// Index of the obstacle in [`Obstacles::polytopes`](crate::Obstacles::polytopes).
     pub obstacle: usize,
+    /// When, measured from the root: a point, or a whole step.
+    pub time: Interval,
+    /// A box around every state the replayed system can be in at [`Witness::time`]; it
+    /// lies inside the obstacle.
+    pub enclosure: IntervalBox,
 }
 
 impl SafetyVerdict {
@@ -109,9 +115,10 @@ mod tests {
 
         let unsafe_at = |obstacle| {
             Unsafe(Witness {
-                point: vec![0.0, 0.0],
-                set: 0,
+                step: 0,
                 obstacle,
+                time: Interval::point(0.0),
+                enclosure: IntervalBox(vec![Interval::point(0.0); 2]),
             })
         };
 
@@ -126,9 +133,10 @@ mod tests {
     fn maps_to_validity() {
         assert_eq!(Validity::from(SafetyVerdict::Safe), Validity::Valid);
         let witness = Witness {
-            point: vec![0.0],
-            set: 0,
+            step: 0,
             obstacle: 0,
+            time: Interval::point(0.0),
+            enclosure: IntervalBox(vec![Interval::point(0.0)]),
         };
 
         assert_eq!(

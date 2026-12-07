@@ -39,7 +39,7 @@ jobs:
           command: release
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-          # semver_check builds `sound` in a temporary copy outside .cargo/; inari needs AVX2 and FMA.
+          # semver_check builds `sound-inari` in a temporary copy outside .cargo/; inari needs AVX2 and FMA.
           RUSTFLAGS: -C target-cpu=haswell
 
   release-plz-pr:
@@ -71,5 +71,5 @@ jobs:
           command: release-pr
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-          # semver_check builds `sound` in a temporary copy outside .cargo/; inari needs AVX2 and FMA.
+          # semver_check builds `sound-inari` in a temporary copy outside .cargo/; inari needs AVX2 and FMA.
           RUSTFLAGS: -C target-cpu=haswell

@@ -54,13 +54,16 @@ harness = false
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--html-in-header", "docs/mermaid.html"]
-# all-features enables `sound`, whose inari dependency needs AVX2 and FMA on x86-64.
+# all-features enables `sound-inari`, whose inari dependency needs AVX2 and FMA on x86-64.
 rustc-args = ["-C", "target-cpu=haswell"]
 
 [features]
 # Outward rounding in polyzonotope. Safety verdicts are rigorous only with this feature.
-# Needs x86-64 Haswell or newer (see .cargo/config.toml) or AArch64.
+# Works without std on any target with IEEE 754 binary64 arithmetic that rounds to nearest.
 sound = ["polyzonotope/sound", "polyzonotope-reach?/sound"]
+# `sound` on top of inari's interval arithmetic, up to one ulp tighter per inexact operation.
+# Needs std and x86-64 Haswell or newer (see .cargo/config.toml) or AArch64.
+sound-inari = ["sound", "polyzonotope/sound-inari", "polyzonotope-reach?/sound-inari"]
 # Reach models on polyzonotope-reach: validated continuous-time reachable sets of linear and
 # nonlinear dynamics (`models`).
 reach = ["dep:polyzonotope-reach"]

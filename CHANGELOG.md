@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `check_edge_certified`, an edge check that asks the model for a collision proof when the edge is not proven safe; `ReachChecker` uses it
+- `models::Linear::certify_collisions` and `models::Nonlinear::certify_collisions` prove collisions by replaying the path from one state of the root set with polyzonotope-reach's `first_inside`, under the nominal or the full input sets (`CollisionInputs`)
+- The `sound-inari` feature selects polyzonotope's inari backend
+
+### Changed
+
+- Breaking: `Reach::certify_collision` receives the root set, the controls of the path, the edge's control, its cover sets and all obstacles, and returns a `Witness`; `Witness` now holds the step, the obstacle, the time and a box around the colliding states instead of a single point
+- Breaking: `check_edge` no longer asks for collision proofs, since planners accept only safe edges; use `check_edge_certified` for `Unsafe` verdicts
+- `decide_within` decides zonotopes in any dimension and with any number of generators through polyzonotope's `zonotope_containment` where the facet test does not apply, so `Dedup::Proven` falls back to the hull test far less often
+- `sound` no longer needs x86-64 Haswell or AArch64, and works without `std`
+
 ## [0.2.1](https://github.com/sunsided/robust-planning/compare/v0.2.0...v0.2.1) - 2026-11-22
 
 ### Changed

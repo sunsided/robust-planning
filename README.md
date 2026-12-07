@@ -46,7 +46,9 @@ Part of the [planning and search crates](https://sunsided.github.io/planning-and
 robust-planning = "0.2"
 ```
 
-Enable the `sound` feature for rigorous verdicts. It needs x86-64 Haswell or newer (see
+Enable the `sound` feature for rigorous verdicts; it works without `std` on any target with
+IEEE 754 binary64 arithmetic. `sound-inari` rounds with inari instead, which is up to one ulp
+tighter but needs `std` and x86-64 Haswell or newer (see
 [`.cargo/config.toml`](https://github.com/sunsided/robust-planning/blob/main/.cargo/config.toml)) or AArch64.
 Enable `reach` for the ready-made dynamics models on polyzonotope-reach (`models`).
 
@@ -59,12 +61,14 @@ Enable `reach` for the ready-made dynamics models on polyzonotope-reach (`models
 - Reachability-guided search: A* over reachable-set nodes along motion primitives,
   with lattice deduplication, optional workspace bounds on nominal states or whole sets,
   a goal radius derived from the goal, opt-in pruning of superseded subtrees, and opt-in
-  proven set-in-set deduplication for zonotopes in up to four dimensions (`ReachSearch`,
+  proven set-in-set deduplication for zonotopes in any dimension (`ReachSearch`,
   `decide_within`).
 - A robustness-weighted cost (`Cost::WidthWeighted`) for `RobustRrtStar` and `ReachSearch`.
 - Edge checks for `sampling-planning` planners in Euclidean spaces (`ReachChecker`).
 - Pluggable steering (`Steer`, `WithSteering`), goals (`Goal`, `PolytopeGoal`) and
-  certified collision witnesses (`Reach::certify_collision`).
+  proven collisions (`Reach::certify_collision`, `check_edge_certified`), which the models
+  of `reach` give by replaying the path from the root with polyzonotope-reach's
+  `first_inside`.
 - Polytope obstacles checked against reachable sets, with optional refinement by splitting
   (`Obstacles`).
 - Dynamics models on polyzonotope-reach, behind the `reach` feature: validated
