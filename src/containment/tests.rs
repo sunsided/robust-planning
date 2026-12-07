@@ -67,7 +67,7 @@ fn a_segment_bounds_its_own_direction() {
 }
 
 #[test]
-fn shared_factors_and_other_dimensions_are_not_decided() {
+fn shared_factors_are_not_decided_but_five_dimensions_are() {
     let shared = SparsePolyZonotope::new(
         DVector::from_column_slice(&[0.0, 0.0]),
         DMatrix::from_column_slice(2, 2, &[1.0, 0.0, 0.0, 1.0]),
@@ -98,8 +98,18 @@ fn shared_factors_and_other_dimensions_are_not_decided() {
             0.0,
             8
         ),
-        None,
-        "five dimensions are not decided"
+        Some(true),
+        "the certificate decides above four dimensions"
+    );
+    assert_eq!(
+        decide_within(
+            &hypercube.translate(&DVector::from_element(5, 1.5)),
+            &hypercube,
+            0.0,
+            8
+        ),
+        Some(false),
+        "a separating direction proves a shifted copy sticks out"
     );
 }
 
@@ -242,7 +252,7 @@ fn every_sampled_point_of_a_proven_box_lies_in_the_3d_zonotope() {
 }
 
 #[test]
-fn a_flat_3d_zonotope_is_not_decided() {
+fn a_flat_3d_zonotope_rejects_a_solid_cube() {
     // All generators in the plane z = 0: rank 2, so the cofactor facets only cut a slab.
     let flat = zonotope_n(
         &[0.0; 3],
@@ -253,7 +263,11 @@ fn a_flat_3d_zonotope_is_not_decided() {
         ],
     );
 
-    assert_eq!(decide_within(&cube(&[0.0; 3], 0.1), &flat, 0.0, 8), None);
+    assert_eq!(
+        decide_within(&cube(&[0.0; 3], 0.1), &flat, 0.0, 8),
+        Some(false),
+        "the cube leaves the plane, which the direction orthogonal to it proves"
+    );
 }
 
 #[test]
@@ -302,14 +316,20 @@ fn tolerance_merges_touching_sets_only_up_to_the_tolerance() {
 }
 
 #[test]
-fn too_many_generators_are_not_decided() {
+fn too_many_generators_use_the_certificate() {
     let mut rng = rng();
     let generators = random_generators(&mut rng, 2, MAX_GENERATORS + 1);
     let outer = zonotope_n(&[0.0, 0.0], &generators);
+    let reach: f64 = generators.iter().map(|g| g[0].abs() + g[1].abs()).sum();
 
-    assert_eq!(
+    assert_ne!(
         decide_within(&square([0.0, 0.0], 0.01), &outer, 0.0, 8),
-        None
+        Some(false),
+        "a tiny square at the center is never proven to stick out"
+    );
+    assert_eq!(
+        decide_within(&square([0.0, 0.0], 2.0 * reach), &outer, 0.0, 8),
+        Some(false)
     );
 }
 

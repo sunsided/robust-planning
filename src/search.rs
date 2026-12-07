@@ -33,8 +33,8 @@
 //! the sets. Pruning never affects safety, since every kept edge is still proven, but it can
 //! drop a node whose set is thinner than its hull and so cost completeness in tight
 //! passages. [`Dedup::Proven`] replaces it with a proof that one set lies inside the other
-//! ([`decide_within`]), for zonotopes in up to four dimensions, at the
-//! price of keeping many more nodes.
+//! ([`decide_within`]), for zonotopes in any dimension, at the price of keeping many more
+//! nodes.
 //!
 //! # Examples
 //!
@@ -209,10 +209,9 @@ pub enum Dedup {
     #[default]
     Hull,
     /// A proof that A's set lies inside B's set inflated by `tolerance` along every axis,
-    /// via [`decide_within`]. Where that test does not handle B's shape (not a zonotope,
-    /// more than [`MAX_DIMENSION`](crate::containment::MAX_DIMENSION) dimensions or
-    /// [`MAX_GENERATORS`](crate::containment::MAX_GENERATORS) generators, or a rank it
-    /// cannot prove full), it falls back to the hull test.
+    /// via [`decide_within`]. Where that test claims nothing (B is not a zonotope, or
+    /// neither containment nor its failure could be proven), it falls back to the hull
+    /// test.
     ///
     /// With `tolerance` 0, sets that only touch are never merged, which keeps many more
     /// nodes than [`Dedup::Hull`]. A small positive tolerance (`1e-9` merges rounding
