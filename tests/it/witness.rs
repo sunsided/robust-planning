@@ -142,6 +142,7 @@ fn implausible_witness_is_dropped() {
         witness(1.4, 1.6, 2, 0),
         witness(1.4, 1.6, 2, 7),
         witness(2.5, 3.5, 2, 1),
+        witness(2.5, 2.9, 2, 1),
         witness(1.4, 1.6, 1, 1),
     ] {
         let model = Overlap {
@@ -151,7 +152,7 @@ fn implausible_witness_is_dropped() {
         assert_eq!(
             verdict(&model),
             SafetyVerdict::Indeterminate,
-            "{bad:?} is outside its obstacle, names none, or has the wrong dimension"
+            "{bad:?} is outside its obstacle or the edge's sets, names none, or has the wrong dimension"
         );
     }
 }

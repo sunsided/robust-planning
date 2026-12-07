@@ -143,8 +143,9 @@ center of every input set, one admissible input, which proves "some admissible i
 collides". `CollisionInputs::Full` replays under the whole input sets, which proves "every
 admissible input collides". `check_edge_certified` keeps the witness only if it passes a
 plain-`f64` sanity check (a valid obstacle, and an enclosure of the right dimension inside
-it). That check guards against hook bugs; it is not a proof. `WithSteering` forwards the
-hook.
+it that overlaps the interval hull of one of the edge's cover sets: the path before the edge
+was proven safe, so a proven collision lies on the edge). That check guards against hook
+bugs; it is not a proof. `WithSteering` forwards the hook.
 
 A cargo feature was rejected: a feature that changes the shape of `Unsafe` is not additive,
 so enabling it in one crate of a build would break matches in another.

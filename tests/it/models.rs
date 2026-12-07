@@ -268,10 +268,17 @@ fn refused_steps_leave_the_edge_indeterminate() {
 }
 
 /// Checks the second half of a ten-step edge of `model` from the root `set([1, 0], 0.05)`,
-/// with the first half as the path, against a small box around the set's center at step 8.
-fn certified<R: Reach<2, Control = Vec<Zonotope>>>(model: &R) -> SafetyVerdict {
-    let root = set([1.0, 0.0], 0.05);
-    let control = vec![input([0.5, 0.0], 0.05); 10];
+/// with the first half as the path, against a box of half-width `radius` at `offset` from
+/// the set's center at step 8. The inputs have half-width `spread`.
+fn certified<R: Reach<2, Control = Vec<Zonotope>>>(
+    model: &R,
+    offset: [f64; 2],
+    radius: f64,
+    spread: f64,
+    width: f64,
+) -> SafetyVerdict {
+    let root = set([1.0, 0.0], width);
+    let control = vec![input([0.5, 0.0], spread); 10];
     let (path, edge) = (control[..5].to_vec(), control[5..].to_vec());
     let initial = model
         .propagate(&root, &path, &mut Vec::new())
@@ -282,7 +289,10 @@ fn certified<R: Reach<2, Control = Vec<Zonotope>>>(model: &R) -> SafetyVerdict {
         .interval_hull();
     let middle: Vec<f64> = at_step_8.0.iter().map(|r| r.lo.midpoint(r.hi)).collect();
     let obstacles = Obstacles::new(
-        vec![Polytope::from_box(&square([middle[0], middle[1]], 0.02))],
+        vec![Polytope::from_box(&square(
+            [middle[0] + offset[0], middle[1] + offset[1]],
+            radius,
+        ))],
         SPLITS,
     );
 
@@ -310,12 +320,52 @@ fn certified_models_prove_collisions_on_the_edge() {
     let linear = || Linear::<2>::new(rotation(), STEP, 4, 20.0).expect("the step is valid");
     let nonlinear = || Nonlinear::<_, 2>::new(drag(), NonlinearSettings::new(STEP));
 
-    assert_eq!(certified(&linear()), SafetyVerdict::Indeterminate);
+    assert_eq!(
+        certified(&linear(), [0.0; 2], 0.02, 0.05, 0.05),
+        SafetyVerdict::Indeterminate
+    );
     assert!(unsafe_on_edge(certified(
-        &linear().certify_collisions(SPLITS, CollisionInputs::Nominal)
+        &linear().certify_collisions(SPLITS, CollisionInputs::Nominal),
+        [0.0; 2],
+        0.02,
+        0.05,
+        0.05
     )));
-    assert_eq!(certified(&nonlinear()), SafetyVerdict::Indeterminate);
+    assert_eq!(
+        certified(&nonlinear(), [0.0; 2], 0.02, 0.05, 0.05),
+        SafetyVerdict::Indeterminate
+    );
     assert!(unsafe_on_edge(certified(
-        &nonlinear().certify_collisions(SPLITS, CollisionInputs::Nominal)
+        &nonlinear().certify_collisions(SPLITS, CollisionInputs::Nominal),
+        [0.0; 2],
+        0.02,
+        0.05,
+        0.05
     )));
+}
+
+/// An obstacle beside the center trajectory, across the direction of motion, is hit only
+/// by other states of the root set: the replay from the root's center never reaches it, so
+/// only the start the cover sets' intersection witness picks proves the collision.
+#[test]
+fn certified_models_start_from_the_colliding_state() {
+    let beside = [0.08, 0.0];
+    let linear = || {
+        Linear::<2>::new(rotation(), STEP, 4, 20.0)
+            .expect("the step is valid")
+            .certify_collisions(SPLITS, CollisionInputs::Nominal)
+    };
+
+    assert_eq!(
+        certified(&linear(), beside, 0.06, 0.0, 0.0),
+        SafetyVerdict::Indeterminate,
+        "the center alone does not collide"
+    );
+    assert!(
+        matches!(
+            certified(&linear(), beside, 0.06, 0.0, 0.05),
+            SafetyVerdict::Unsafe(w) if (5..10).contains(&w.step)
+        ),
+        "a state beside the center does"
+    );
 }

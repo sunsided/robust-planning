@@ -135,23 +135,38 @@ pub fn check_edge_certified<R: Reach<N>, const N: usize>(
 
     let witness = reach
         .certify_collision(root, &path(), control, cover, obstacles)
-        .filter(|w| is_plausible(w, obstacles, N));
+        .filter(|w| is_plausible(w, obstacles, cover, N));
 
     (witness.map_or(verdict, SafetyVerdict::Unsafe), end)
 }
 
-/// Whether `witness` names an obstacle and its enclosure has `n` dimensions and lies, in
-/// plain `f64`, inside that obstacle.
+/// Whether `witness` names an obstacle and its enclosure has `n` dimensions, lies, in
+/// plain `f64`, inside that obstacle, and overlaps the interval hull of a `cover` set.
 ///
-/// A guard against hooks that return garbage, not a proof: near a boundary it may reject a
-/// correctly certified collision, which only costs the witness.
-fn is_plausible(witness: &Witness, obstacles: &Obstacles, n: usize) -> bool {
+/// The path before the edge was proven safe, so a proven collision lies on the edge, and
+/// its states lie in the edge's cover sets. A guard against hooks that return garbage, not
+/// a proof: near a boundary it may reject a correctly certified collision, which only costs
+/// the witness.
+fn is_plausible(
+    witness: &Witness,
+    obstacles: &Obstacles,
+    cover: &[SparsePolyZonotope],
+    n: usize,
+) -> bool {
     let Some(obstacle) = obstacles.polytopes().get(witness.obstacle) else {
         return false;
     };
     let enclosure = &witness.enclosure.0;
+    let on_the_edge = cover.iter().any(|set| {
+        set.interval_hull()
+            .0
+            .iter()
+            .zip(enclosure)
+            .all(|(h, x)| x.lo <= h.hi && h.lo <= x.hi)
+    });
 
     enclosure.len() == n
+        && on_the_edge
         && obstacle.facets.iter().all(|h| {
             h.normal.len() == n
                 && h.normal
