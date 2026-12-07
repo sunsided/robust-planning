@@ -28,9 +28,10 @@ exclude = [
 [dependencies]
 # The version polyzonotope builds on; needed to construct facet normals for polytopes.
 nalgebra = { version = "0.35", default-features = false, features = ["alloc"] }
-polyzonotope = "0.4"
-# 0.1.1 is the first release on polyzonotope 0.4; 0.1.0 would pull a second copy of the set types.
-polyzonotope-reach = { version = "0.1.1", optional = true }
+# 0.5 adds zonotope containment, no_std `sound` and the `sound-inari` feature.
+polyzonotope = "0.5"
+# 0.2 builds on polyzonotope 0.5 and adds `first_inside` for collision proofs.
+polyzonotope-reach = { version = "0.2", optional = true }
 sampling-planning = "0.1"
 
 [dev-dependencies]
