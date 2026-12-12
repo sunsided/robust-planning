@@ -32,7 +32,7 @@ nalgebra = { version = "0.35", default-features = false, features = ["alloc"] }
 polyzonotope = "0.5"
 # 0.2 builds on polyzonotope 0.5 and adds `first_inside` for collision proofs.
 polyzonotope-reach = { version = "0.2", optional = true }
-sampling-planning = "0.1"
+sampling-planning = "0.3"
 
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
